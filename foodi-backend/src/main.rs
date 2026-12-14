@@ -4,9 +4,7 @@ use rocket::futures::TryFutureExt;
 use rocket::response::status::{Created, NoContent};
 use rocket::response::Debug;
 use rocket::serde::json::{json, Json, Value};
-use rocket::{
-    catch, catchers, delete, error, fairing, get, launch, post, put, routes, Build, Rocket,
-};
+use rocket::{catch, catchers, delete, error, get, launch, post, put, routes};
 use rocket_cors::CorsOptions;
 use rocket_db_pools::sqlx::{self};
 use rocket_db_pools::{Connection, Database};
@@ -99,25 +97,24 @@ fn unprocessable_entity() -> Value {
     })
 }
 
-async fn run_migrations(rocket: Rocket<Build>) -> fairing::Result {
-    match Db::fetch(&rocket) {
-        Some(db) => match sqlx::migrate!().run(&**db).await {
-            Ok(_) => Ok(rocket),
-            Err(e) => {
-                error!("Failed to initialize SQLx database: {}", e);
-                Err(rocket)
-            }
-        },
-        None => Err(rocket),
-    }
-}
-
 #[launch]
 fn rocket() -> _ {
     rocket::build()
         .attach(CorsOptions::default().to_cors().unwrap())
         .attach(Db::init())
-        .attach(AdHoc::try_on_ignite("SQLx Migrations", run_migrations))
+        .attach(AdHoc::try_on_ignite(
+            "SQLx Migrations",
+            |rocket| async move {
+                let Some(db) = Db::fetch(&rocket) else {
+                    return Err(rocket);
+                };
+                if let Err(e) = sqlx::migrate!().run(&**db).await {
+                    error!("Failed to initialize SQLx database: {}", e);
+                    return Err(rocket);
+                }
+                Ok(rocket)
+            },
+        ))
         .register("/", catchers![not_found, unprocessable_entity])
         .mount("/v1/meals", routes![create, read, update, delete, list])
 }
