@@ -102,16 +102,19 @@ fn rocket() -> _ {
     rocket::build()
         .attach(CorsOptions::default().to_cors().unwrap())
         .attach(Db::init())
-        .attach(AdHoc::try_on_ignite("SQLx Migrations", |rocket| async move {
-            let Some(db) = Db::fetch(&rocket) else {
-                return Err(rocket);
-            };
-            if let Err(e) = sqlx::migrate!().run(&**db).await {
-                error!("Failed to initialize SQLx database: {}", e);
-                return Err(rocket);
-            }
-            Ok(rocket)
-        }))
+        .attach(AdHoc::try_on_ignite(
+            "SQLx Migrations",
+            |rocket| async move {
+                let Some(db) = Db::fetch(&rocket) else {
+                    return Err(rocket);
+                };
+                if let Err(e) = sqlx::migrate!().run(&**db).await {
+                    error!("Failed to initialize SQLx database: {}", e);
+                    return Err(rocket);
+                }
+                Ok(rocket)
+            },
+        ))
         .register("/", catchers![not_found, unprocessable_entity])
         .mount("/v1/meals", routes![create, read, update, delete, list])
 }
